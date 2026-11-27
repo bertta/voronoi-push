@@ -1,0 +1,21 @@
+[workspace]
+name = "voronoi-push"
+version = "0.1.0"
+description = "Arte generativo: centros de Voronoi que se empujan por presión"
+authors = ["Bertta"]
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[tasks]
+simulate = "python simulate.py"
+render = "python render.py"
+demo = "python simulate.py --num-centers 30 --total-time 2 --seed 1 --output output/demo.npz && python render.py output/demo.npz"
+check = "python check_physics.py"
+clean = "rm -rf output"
+
+[dependencies]
+python = "3.13.*"
+numpy = ">=2"
+scipy = ">=1.14"
+matplotlib = ">=3.9"
+ffmpeg = ">=7"

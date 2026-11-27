@@ -1,0 +1,6 @@
+.pixi/
+output/
+__pycache__/
+*.mp4
+*.png
+output2/
