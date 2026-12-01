@@ -7,7 +7,9 @@ y la fuerza sobre cada centro es exactamente -dU/dx, con U = sum_i u(A_i).
 Las paredes de la caja son rígidas: no generan fuerza de vecino.
 
 Guarda las posiciones (y el diagnóstico de energía y momento) en cada instante
-de guardado en un .npz; las imágenes y el video se generan aparte con render.py.
+de guardado en un .npz con nombre automático (fecha y hora) dentro de --output-dir,
+y registra los parámetros de la corrida en el registry.json de esa carpeta.
+Las imágenes y el video se generan aparte con render.py.
 """
 
 import argparse
@@ -15,6 +17,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy.spatial import Voronoi
+
+from registry import append_to_registry, make_run_name
 
 
 # ----------------------------------------------------------------------------
@@ -343,8 +347,9 @@ def parse_arguments(argv=None):
                         help="tiempo de simulación entre estados guardados")
     parser.add_argument("--total-time", type=float, default=10.0, help="tiempo total simulado")
     parser.add_argument("--seed", type=int, default=None, help="semilla aleatoria")
-    parser.add_argument("--output", type=Path, default=Path("output/simulation.npz"),
-                        help="archivo .npz donde guardar la simulación")
+    parser.add_argument("--output-dir", type=Path, default=Path("output/simulations"),
+                        help="carpeta donde guardar la simulación (nombre automático "
+                             "sim_<fecha>.npz) y su registro registry.json")
     return parser.parse_args(argv)
 
 
@@ -403,9 +408,10 @@ def main():
     print(f"pasos: {total_steps}   deriva relativa máxima de la energía: {energy_drift:.2e}")
 
     # se guardan también los parámetros para que la corrida quede documentada
-    params.output.parent.mkdir(parents=True, exist_ok=True)
+    params.output_dir.mkdir(parents=True, exist_ok=True)
+    simulation_path = params.output_dir / (make_run_name("sim", params.output_dir) + ".npz")
     np.savez_compressed(
-        params.output,
+        simulation_path,
         times=saved_times,
         positions=saved_positions,
         kinetic_energy=kinetic_energy,
@@ -420,7 +426,13 @@ def main():
         damping=params.damping,
         seed=-1 if params.seed is None else params.seed,
     )
-    print(f"simulación guardada en {params.output}")
+    run_params = {key: value for key, value in vars(params).items() if key != "output_dir"}
+    append_to_registry(params.output_dir, simulation_path.name, {
+        "params": run_params,
+        "results": {"num_frames": num_frames, "total_steps": total_steps,
+                    "energy_drift": float(energy_drift)},
+    })
+    print(f"simulación guardada en {simulation_path}")
 
 
 if __name__ == "__main__":

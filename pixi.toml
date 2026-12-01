@@ -9,7 +9,7 @@ platforms = ["linux-64"]
 [tasks]
 simulate = "python simulate.py"
 render = "python render.py"
-demo = "python simulate.py --num-centers 30 --total-time 2 --seed 1 --output output/demo.npz && python render.py output/demo.npz"
+demo = "python simulate.py --num-centers 30 --total-time 2 --seed 1 && python render.py"
 check = "python check_physics.py"
 clean = "rm -rf output"
 

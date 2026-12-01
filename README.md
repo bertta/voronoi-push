@@ -16,16 +16,23 @@ simularla de nuevo (la simulación es la parte costosa).
 pixi install          # crea el entorno (python, numpy, scipy, matplotlib, ffmpeg)
 pixi run demo         # corrida corta: 30 centros, 2 unidades de tiempo (simula + renderiza)
 
-pixi run simulate --K 4 --num-centers 80 --total-time 20     # -> output/simulation.npz
-pixi run render                                              # -> output/simulation_both_plasma.mp4
-pixi run render --view points --colormap viridis             # -> output/simulation_points_viridis.mp4
-pixi run render output/otra.npz --view cells --output final.mp4   # otra simulación, video elegido
+pixi run simulate --K 4 --num-centers 80 --total-time 20     # -> output/simulations/sim_<fecha>.npz
+pixi run render                                              # renderiza la simulación más reciente
+pixi run render --view logistic --colormap viridis           # -> output/renders/render_<fecha>.mp4
+pixi run render output/simulations/sim_20261201-153000.npz --view cells   # una simulación en particular
 
 pixi run clean        # borra output/
 ```
 
-Cada render produce el video `<nombre>.mp4` y, al lado, la carpeta `<nombre>_frames/`
-con un PNG por frame (`frame_XXXXX.png`).
+Los nombres de archivo son automáticos, con la fecha y hora de la corrida: las
+simulaciones van a `output/simulations/sim_<AAAAMMDD-HHMMSS>.npz` y los renders a
+`output/renders/render_<AAAAMMDD-HHMMSS>.mp4`, con la carpeta `render_<...>_frames/`
+al lado (un PNG por frame, `frame_XXXXX.png`). Las carpetas se cambian con `--output-dir`.
+
+Cada carpeta tiene un `registry.json` con una entrada por archivo: fecha, versión del
+repositorio (`git describe`, con `-dirty` si había cambios sin commitear) y todos los
+parámetros. Las simulaciones registran además frames, pasos y deriva de energía; los
+renders, la simulación de entrada y la escala de color usada.
 
 ## Física
 
@@ -74,7 +81,7 @@ aleatorias.
 | `--save-interval`  | 0.02                    | tiempo simulado entre estados guardados              |
 | `--total-time`     | 10                      | tiempo total simulado                                |
 | `--seed`           | —                       | semilla aleatoria (reproducibilidad)                 |
-| `--output`         | output/simulation.npz   | archivo donde se guarda la simulación                |
+| `--output-dir`     | output/simulations      | carpeta de la simulación (`sim_<fecha>.npz`) y su `registry.json` |
 
 El `.npz` contiene `times`, `positions` (frames × centros × 2), el diagnóstico por frame
 (`kinetic_energy`, `potential_energy`, `total_energy`, `momentum`) y todos los parámetros
@@ -85,11 +92,14 @@ paredes empujan.
 
 | Parámetro      | Default                          | Descripción                                   |
 |----------------|----------------------------------|-----------------------------------------------|
-| `simulation`   | output/simulation.npz            | archivo `.npz` a renderizar (posicional)      |
-| `--view`       | both                             | `both`, `cells` (sin puntos), `points` (solo puntos coloreados, fondo negro) o `soft` (Voronoi suave, bordes con degradé) |
+| `simulation`   | la más reciente de output/simulations | archivo `.npz` a renderizar (posicional)  |
+| `--view`       | both                             | `both`, `cells` (sin puntos), `points` (solo puntos coloreados, fondo negro), `soft` (Voronoi suave, bordes con degradé) o `logistic` (celdas que se funden con el fondo cerca del borde) |
 | `--softness`   | 0.4                              | suavidad de `--view soft`, relativa a la separación típica 1/√N (0.1 casi nítido, 0.2 sutil, 0.4 difuso). Pesos exp(-d²/τ²) con τ = softness/√N |
 | `--colormap`   | plasma                           | cualquier colormap de matplotlib              |
 | `--color-range` | percentiles 1 y 99                | rango fijo del área relativa `VMIN VMAX`; la escala es la misma en todo el video |
 | `--no-time`    | —                                | no dibujar la etiqueta de tiempo |
 | `--fps`        | 30                               | cuadros por segundo del video                 |
-| `--output`     | `<simulación>_<view>_<colormap>.mp4` | video de salida (frames en `<nombre>_frames/`) |
+| `--logistic-m` | 0.7                              | centro de la transición de `--view logistic` en r = d1/d2; bajarlo hace que el fondo avance hacia el centro |
+| `--logistic-k` | 6                                | pendiente de la transición (> 0); valores bajos difuminan más |
+| `--background-color` | 0 0 0                      | color de fondo de `--view logistic`, RGB en [0, 1] |
+| `--output-dir` | output/renders                   | carpeta del video (`render_<fecha>.mp4`, frames en `render_<fecha>_frames/`) y su `registry.json` |
