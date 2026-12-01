@@ -89,7 +89,7 @@ aleatorias.
 | `--regularization` | 0.0                     | fuerza hacia el centroide de la celda (0 = desactivada) |
 | `--damping`        | 0.0                     | fricción global -damping·v (0 = desactivada)         |
 | `--forcing`        | 0.0                     | amplitud F del forzante radial hacia (0.5, 0.5): \|F(t)\| = F (1 - cos(2π t / T)) (0 = desactivado) |
-| `--forcing-period` | 250                     | período T del forzante, en frames guardados (T · save-interval en tiempo) |
+| `--forcing-period` | 5.0                     | período T del forzante, en unidades de tiempo simulado |
 | `--save-interval`  | 0.02                    | tiempo simulado entre estados guardados              |
 | `--total-time`     | 10                      | tiempo total simulado                                |
 | `--seed`           | —                       | semilla aleatoria (reproducibilidad)                 |

@@ -216,12 +216,11 @@ def compute_regularization_forces(positions, cell_polygons, strength):
 def compute_central_forces(positions, time, params):
     """Forzante hacia el centro del dominio, igual en módulo para todas las partículas.
 
-    |F(t)| = F (1 - cos(2 pi t / T)), con T = --forcing-period frames pasado a tiempo:
+    |F(t)| = F (1 - cos(2 pi t / T)), con T = --forcing-period en unidades de tiempo:
     arranca en 0, llega a 2F a medio período y vuelve a 0. La dirección es radial,
     del centro hacia (0.5, 0.5); un centro justo en (0.5, 0.5) no recibe fuerza.
     """
-    period = params.forcing_period * compute_frame_interval(params)
-    magnitude = params.forcing * (1.0 - np.cos(2.0 * np.pi * time / period))
+    magnitude = params.forcing * (1.0 - np.cos(2.0 * np.pi * time / params.forcing_period))
     to_center = 0.5 - positions
     distances = np.linalg.norm(to_center, axis=1, keepdims=True)
     directions = np.divide(to_center, distances, out=np.zeros_like(to_center),
@@ -390,8 +389,8 @@ def parse_arguments(argv=None):
     parser.add_argument("--forcing", type=float, default=0.0,
                         help="amplitud F del forzante hacia el centro del dominio, "
                              "|F(t)| = F (1 - cos(2 pi t / T)) (0 = desactivado)")
-    parser.add_argument("--forcing-period", type=float, default=250.0,
-                        help="período T del forzante, en cantidad de frames guardados")
+    parser.add_argument("--forcing-period", type=float, default=5.0,
+                        help="período T del forzante, en unidades de tiempo simulado")
     parser.add_argument("--save-interval", type=float, default=0.02,
                         help="tiempo de simulación entre estados guardados")
     parser.add_argument("--total-time", type=float, default=10.0, help="tiempo total simulado")
