@@ -39,7 +39,7 @@ def check_gradient(num_centers=20, step=1e-6, seed=0):
     print("1. Gradiente numérico de U")
     rng = np.random.default_rng(seed)
     positions = rng.uniform(0.05, 0.95, size=(num_centers, 2))
-    for eos in ("gamma2", "isotermica", "adiabatica"):
+    for eos in ("gamma2", "isotermica", "adiabatica", "contractiva"):
         params = make_params(eos=eos)
         analytic = pressure_forces(positions, params)
         numeric = np.empty_like(positions)

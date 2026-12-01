@@ -140,16 +140,26 @@ def compute_internal_energy(cell_areas, params):
         return params.K / cell_areas
     if params.eos == "isotermica":
         return -params.K * np.log(cell_areas)
+    if params.eos == "contractiva":
+        # u = K (A^2 / (2 A0) - A0 ln A)
+        return params.K * (cell_areas**2 / (2.0 * params.A0) - params.A0 * np.log(cell_areas))
     # adiabática: u = K A^(1-g) / (g-1)
     return params.K * cell_areas ** (1.0 - params.gamma) / (params.gamma - 1.0)
 
 
 def compute_pressures(cell_areas, params):
-    """Presión P = -du/dA (celda chica = presión alta)."""
+    """Presión P = -du/dA (celda chica = presión alta).
+
+    En --eos contractiva P = K f(A/A0 - 1) con f(y) = -y (y + 2) / (y + 1), que es
+    P = K (A0/A - A/A0): positiva para A < A0, nula en A0 y negativa (contractiva)
+    para A > A0. Solo diverge en A -> 0; para celdas grandes crece linealmente en -A.
+    """
     if params.eos == "gamma2":
         return params.K / cell_areas**2
     if params.eos == "isotermica":
         return params.K / cell_areas
+    if params.eos == "contractiva":
+        return params.K * (params.A0 / cell_areas - cell_areas / params.A0)
     return params.K * cell_areas ** (-params.gamma)
 
 
@@ -159,6 +169,9 @@ def compute_sound_speed(cell_areas, params):
         squared = 2.0 * params.K / cell_areas
     elif params.eos == "isotermica":
         squared = np.full_like(cell_areas, params.K)
+    elif params.eos == "contractiva":
+        # -dP/dA = K (A0 / A^2 + 1 / A0)
+        squared = params.K * (params.A0 + cell_areas**2 / params.A0)
     else:
         squared = params.gamma * params.K * cell_areas ** (1.0 - params.gamma)
     return np.sqrt(squared)
@@ -200,9 +213,26 @@ def compute_regularization_forces(positions, cell_polygons, strength):
     return strength * (compute_cell_centroids(cell_polygons) - positions)
 
 
-def compute_accelerations(positions, velocities, params):
+def compute_central_forces(positions, time, params):
+    """Forzante hacia el centro del dominio, igual en módulo para todas las partículas.
+
+    |F(t)| = F (1 - cos(2 pi t / T)), con T = --forcing-period frames pasado a tiempo:
+    arranca en 0, llega a 2F a medio período y vuelve a 0. La dirección es radial,
+    del centro hacia (0.5, 0.5); un centro justo en (0.5, 0.5) no recibe fuerza.
+    """
+    period = params.forcing_period * compute_frame_interval(params)
+    magnitude = params.forcing * (1.0 - np.cos(2.0 * np.pi * time / period))
+    to_center = 0.5 - positions
+    distances = np.linalg.norm(to_center, axis=1, keepdims=True)
+    directions = np.divide(to_center, distances, out=np.zeros_like(to_center),
+                           where=distances > 0.0)
+    return magnitude * directions
+
+
+def compute_accelerations(positions, velocities, params, time=0.0):
     """Aceleración total (masa unitaria) con un único cálculo de Voronoi.
 
+    `time` solo se usa para el forzante, que depende del tiempo.
     Devuelve también las áreas, que se reutilizan para el dt adaptativo.
     """
     cell_polygons, edge_pairs, edge_vertices = compute_clipped_voronoi(positions)
@@ -225,6 +255,8 @@ def compute_accelerations(positions, velocities, params):
         )
     if params.damping != 0.0:
         accelerations -= params.damping * velocities
+    if params.forcing != 0.0:
+        accelerations += compute_central_forces(positions, time, params)
     return accelerations, cell_areas
 
 
@@ -242,28 +274,29 @@ def reflect_at_walls(positions, velocities):
     return positions, velocities
 
 
-def velocity_verlet_step(positions, velocities, accelerations, dt, params):
+def velocity_verlet_step(positions, velocities, accelerations, dt, params, time=0.0):
     """Velocity Verlet (leapfrog KDK): kick, drift, nuevo Voronoi, kick.
 
     `accelerations` son las del final del paso anterior, así el Voronoi se
     calcula una sola vez por paso. Los términos que dependen de la velocidad
-    (viscosidad, damping) se evalúan con la velocidad de medio paso.
+    (viscosidad, damping) se evalúan con la velocidad de medio paso, y el
+    forzante, en el tiempo final del paso `time + dt`.
     """
     velocities = velocities + 0.5 * dt * accelerations
     positions = positions + dt * velocities
     positions, velocities = reflect_at_walls(positions, velocities)
-    accelerations, cell_areas = compute_accelerations(positions, velocities, params)
+    accelerations, cell_areas = compute_accelerations(positions, velocities, params, time + dt)
     velocities = velocities + 0.5 * dt * accelerations
     return positions, velocities, accelerations, cell_areas
 
 
-def euler_step(positions, velocities, dt, params, explicit=False):
+def euler_step(positions, velocities, dt, params, explicit=False, time=0.0):
     """Euler con la aceleración en la posición actual.
 
     Semi-implícito (por defecto): primero velocidad, luego posición con la velocidad nueva.
     Explícito: la posición avanza con la velocidad vieja (solo para comparar).
     """
-    accelerations, cell_areas = compute_accelerations(positions, velocities, params)
+    accelerations, cell_areas = compute_accelerations(positions, velocities, params, time)
     if explicit:
         positions = positions + dt * velocities
         velocities = velocities + dt * accelerations
@@ -274,16 +307,23 @@ def euler_step(positions, velocities, dt, params, explicit=False):
     return positions, velocities, accelerations, cell_areas
 
 
-def simulation_step(positions, velocities, accelerations, dt, params):
-    """Un paso temporal completo con el integrador elegido.
+def simulation_step(positions, velocities, accelerations, dt, params, time=0.0):
+    """Un paso temporal completo con el integrador elegido, desde el tiempo `time`.
 
     Devuelve posiciones, velocidades, aceleraciones (para reutilizar en Verlet)
     y las áreas de las celdas (para el dt adaptativo).
     """
     if params.integrator == "verlet":
-        return velocity_verlet_step(positions, velocities, accelerations, dt, params)
+        return velocity_verlet_step(positions, velocities, accelerations, dt, params, time)
     return euler_step(positions, velocities, dt, params,
-                      explicit=params.integrator == "euler-explicito")
+                      explicit=params.integrator == "euler-explicito", time=time)
+
+
+def compute_frame_interval(params):
+    """Tiempo simulado entre frames guardados: con dt fijo es un múltiplo entero de dt."""
+    if params.adaptive_dt:
+        return params.save_interval
+    return max(1, round(params.save_interval / params.dt)) * params.dt
 
 
 def compute_adaptive_dt(cell_areas, velocities, params):
@@ -323,13 +363,17 @@ def parse_arguments(argv=None):
                         help="distribución inicial de los centros (siempre en reposo)")
     parser.add_argument("--sigma", type=float, default=0.25,
                         help="desvío de la gaussiana inicial centrada en el dominio")
-    parser.add_argument("--eos", choices=["gamma2", "isotermica", "adiabatica"],
+    parser.add_argument("--eos", choices=["gamma2", "isotermica", "adiabatica", "contractiva"],
                         default="isotermica",
-                        help="ecuación de estado: P = K/A^2, P = K/A o P = K A^-gamma")
+                        help="ecuación de estado: P = K/A^2, P = K/A, P = K A^-gamma o "
+                             "P = K (A0/A - A/A0)")
     parser.add_argument("--K", type=float, default=1.0,
                         help="constante de la ecuación de estado (masa unitaria)")
     parser.add_argument("--gamma", type=float, default=1.4,
                         help="exponente de la ecuación adiabática")
+    parser.add_argument("--A0", type=float, default=0.04,
+                        help="área de presión nula de --eos contractiva (la caja tiene área 1, "
+                             "el área media es 1/N)")
     parser.add_argument("--integrator", choices=["verlet", "euler", "euler-explicito"],
                         default="verlet", help="método de integración temporal")
     parser.add_argument("--dt", type=float, default=1e-3,
@@ -343,6 +387,11 @@ def parse_arguments(argv=None):
                         help="intensidad de la fuerza hacia el centroide (0 = desactivada)")
     parser.add_argument("--damping", type=float, default=0.0,
                         help="fricción viscosa global (0 = sin pérdida de energía)")
+    parser.add_argument("--forcing", type=float, default=0.0,
+                        help="amplitud F del forzante hacia el centro del dominio, "
+                             "|F(t)| = F (1 - cos(2 pi t / T)) (0 = desactivado)")
+    parser.add_argument("--forcing-period", type=float, default=250.0,
+                        help="período T del forzante, en cantidad de frames guardados")
     parser.add_argument("--save-interval", type=float, default=0.02,
                         help="tiempo de simulación entre estados guardados")
     parser.add_argument("--total-time", type=float, default=10.0, help="tiempo total simulado")
@@ -363,7 +412,7 @@ def main():
 
     # paso de simulación (dt) y paso de guardado (save_interval) son independientes
     steps_per_frame = max(1, round(params.save_interval / params.dt))
-    frame_interval = params.save_interval if params.adaptive_dt else steps_per_frame * params.dt
+    frame_interval = compute_frame_interval(params)
     num_frames = int(round(params.total_time / frame_interval)) + 1
 
     saved_times = np.empty(num_frames)
@@ -390,14 +439,14 @@ def main():
                 dt = min(compute_adaptive_dt(cell_areas, velocities, params),
                          next_save_time - time)
                 positions, velocities, accelerations, cell_areas = simulation_step(
-                    positions, velocities, accelerations, dt, params
+                    positions, velocities, accelerations, dt, params, time
                 )
                 time += dt
                 total_steps += 1
         else:
             for _ in range(steps_per_frame):
                 positions, velocities, accelerations, cell_areas = simulation_step(
-                    positions, velocities, accelerations, params.dt, params
+                    positions, velocities, accelerations, params.dt, params, time
                 )
                 time += params.dt
                 total_steps += 1
@@ -419,11 +468,12 @@ def main():
         total_energy=total_energy,
         momentum=momentum,
         initial=params.initial, sigma=params.sigma,
-        eos=params.eos, K=params.K, gamma=params.gamma,
+        eos=params.eos, K=params.K, gamma=params.gamma, A0=params.A0,
         integrator=params.integrator, dt=params.dt,
         adaptive_dt=params.adaptive_dt, cfl=params.cfl,
         viscosity=params.viscosity, regularization=params.regularization,
         damping=params.damping,
+        forcing=params.forcing, forcing_period=params.forcing_period,
         seed=-1 if params.seed is None else params.seed,
     )
     run_params = {key: value for key, value in vars(params).items() if key != "output_dir"}

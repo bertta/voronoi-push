@@ -51,6 +51,15 @@ el punto medio de la arista. Ecuaciones de estado:
 | `gamma2`     | K / A                   | K / A²      | 2K / A                    |
 | `isotermica` | -K ln A                 | K / A       | K                         |
 | `adiabatica` | K A^(1-g) / (g-1)       | K A^-g      | g K A^(1-g)               |
+| `contractiva` | K (A²/(2 A0) - A0 ln A) | K (A0/A - A/A0) | K (A0 + A²/A0)       |
+
+En `contractiva` la presión es P = K f(A/A0 - 1) con f(y) = -y (y + 2) / (y + 1), que se
+simplifica a K (A0/A - A/A0). A0 = `--A0` es el área de presión nula (la caja tiene área 1,
+así que el área media de una celda es 1/N): las celdas con A < A0 tienen presión positiva
+y las que tienen A > A0, negativa (contractiva). Solo diverge en A -> 0; para celdas
+grandes la presión crece linealmente hacia valores negativos. Como las celdas llenan toda
+la caja, solo importan las diferencias de presión entre vecinas: sumarle una constante a
+P no cambia las fuerzas.
 
 La integración por defecto es velocity Verlet (un Voronoi por paso). `pixi run check`
 corre las verificaciones de `check_physics.py` (gradiente numérico, energía, reposo con
@@ -68,9 +77,10 @@ aleatorias.
 | `--num-centers`    | 50                      | cantidad de centros                                  |
 | `--initial`        | uniform                 | posiciones iniciales: `uniform` o `gaussian` (siempre en reposo) |
 | `--sigma`          | 0.25                    | desvío de la gaussiana centrada en (0.5, 0.5), truncada al dominio |
-| `--eos`            | isotermica              | ecuación de estado: `gamma2`, `isotermica`, `adiabatica` |
+| `--eos`            | isotermica              | ecuación de estado: `gamma2`, `isotermica`, `adiabatica`, `contractiva` |
 | `--K`              | 1.0                     | constante de la ecuación de estado                   |
 | `--gamma`          | 1.4                     | exponente g de la adiabática                         |
+| `--A0`             | 0.04                    | área de presión nula de `contractiva` (caja de área 1) |
 | `--integrator`     | verlet                  | `verlet`, `euler` (semi-implícito) o `euler-explicito` |
 | `--dt`             | 1e-3                    | paso temporal (tope si se usa `--adaptive-dt`)       |
 | `--adaptive-dt`    | apagado                 | dt = CFL · min(√A / (c + \|v\|))                     |
@@ -78,6 +88,8 @@ aleatorias.
 | `--viscosity`      | 0.0                     | viscosidad entre vecinos η (0 = desactivada)         |
 | `--regularization` | 0.0                     | fuerza hacia el centroide de la celda (0 = desactivada) |
 | `--damping`        | 0.0                     | fricción global -damping·v (0 = desactivada)         |
+| `--forcing`        | 0.0                     | amplitud F del forzante radial hacia (0.5, 0.5): \|F(t)\| = F (1 - cos(2π t / T)) (0 = desactivado) |
+| `--forcing-period` | 250                     | período T del forzante, en frames guardados (T · save-interval en tiempo) |
 | `--save-interval`  | 0.02                    | tiempo simulado entre estados guardados              |
 | `--total-time`     | 10                      | tiempo total simulado                                |
 | `--seed`           | —                       | semilla aleatoria (reproducibilidad)                 |
